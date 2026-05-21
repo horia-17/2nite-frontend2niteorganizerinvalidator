@@ -69,6 +69,7 @@ function EventDetailScreen({ event, onBack, onScan, initialTab = 'overview' }) {
 
 // =============== OVERVIEW ===============
 function EventOverview({ event }) {
+  const db = useDB();
   const scanPct = event.totalTickets ? Math.round((event.scannedTickets/event.totalTickets) * 100) : 0;
   const soldPct = event.totalTickets ? Math.round((event.soldTickets/event.totalTickets) * 100) : 0;
 
@@ -105,17 +106,33 @@ function EventOverview({ event }) {
             <div style={{fontFamily:'var(--font-primary)', fontWeight:800, fontSize:20, color:'#fff', letterSpacing:'-0.02em', marginTop:4}}>{event.revenue} <span style={{fontSize:11, color:'#71717A'}}>RON</span></div>
           </div>
         </div>
-        <BarChart data={DEMO.chart7d} labels={DEMO.chartDays}/>
+        <BarChart data={db.chart7d} labels={db.chartDays}/>
       </div>
 
-      {/* Ticket-type breakdown donuts */}
+      {/* Ticket-type breakdown */}
       <div className="h-section" style={{marginBottom:10}}>Vânzări pe tip bilet</div>
-      <div className="card elevated" style={{marginBottom:14, padding:'16px'}}>
-        {event.ticketTypes.map((t, i) => (
-          <div key={t.name} style={{marginBottom: i === event.ticketTypes.length-1 ? 0 : 14}}>
-            <Donut value={t.sold} total={t.total} color={t.color} size={56} label={t.name} sub={`${t.price === 0 ? 'gratuit' : t.price + ' RON'}`}/>
-          </div>
-        ))}
+      <div className="card elevated" style={{marginBottom:14, padding:'14px 16px'}}>
+        {event.ticketTypes.map((t, i) => {
+          const pct = t.total ? Math.round((t.sold / t.total) * 100) : 0;
+          return (
+            <div key={t.name} style={{paddingTop: i === 0 ? 4 : 14, paddingBottom: i === event.ticketTypes.length-1 ? 4 : 0}}>
+              <div style={{display:'flex', alignItems:'center', justifyContent:'space-between', gap:10, marginBottom:8}}>
+                <div style={{display:'flex', alignItems:'center', gap:10, minWidth:0}}>
+                  <span style={{width:10, height:10, borderRadius:3, background:t.color, flexShrink:0}}/>
+                  <span style={{fontFamily:'var(--font-primary)', fontWeight:700, fontSize:13, color:'#fff', letterSpacing:'-0.01em', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis'}}>{t.name}</span>
+                  <span style={{fontFamily:'var(--font-secondary)', fontSize:11, color:'#71717A', whiteSpace:'nowrap'}}>· {t.price === 0 ? 'gratuit' : `${t.price} RON`}</span>
+                </div>
+                <div style={{display:'flex', alignItems:'baseline', gap:6, flexShrink:0}}>
+                  <span style={{fontFamily:'var(--font-primary)', fontWeight:800, fontSize:14, color:'#fff', letterSpacing:'-0.01em'}}>{pct}%</span>
+                  <span style={{fontFamily:'var(--font-secondary)', fontSize:11, color:'#71717A'}}>· {t.sold}/{t.total}</span>
+                </div>
+              </div>
+              <div className="progress" style={{height:6}}>
+                <div className="fill" style={{width: pct + '%', background: t.color}}/>
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       {/* Recent scans */}
@@ -124,10 +141,10 @@ function EventOverview({ event }) {
         <span className="t-meta">acum</span>
       </div>
       <div className="card elevated" style={{padding:'4px 16px', marginBottom:14}}>
-        {DEMO.recentScans.length === 0 ? (
+        {db.recentScans.length === 0 ? (
           <div style={{padding:'24px 0', textAlign:'center', color:'#71717A', fontFamily:'var(--font-secondary)', fontSize:13}}>Încă nicio scanare.</div>
-        ) : DEMO.recentScans.map((r,i) => (
-          <div key={i} className="list-row" style={{borderColor: i === DEMO.recentScans.length-1 ? 'transparent' : '#1f1f23'}}>
+        ) : db.recentScans.map((r,i) => (
+          <div key={i} className="list-row" style={{borderColor: i === db.recentScans.length-1 ? 'transparent' : '#1f1f23'}}>
             <div style={{width:32, height:32, borderRadius:8, background:'rgba(34,197,94,0.15)', display:'flex', alignItems:'center', justifyContent:'center'}}>
               <Icon name="check" size={14} color="#22C55E"/>
             </div>
@@ -154,8 +171,46 @@ function EventOverview({ event }) {
 
 // =============== TICKETS ===============
 function EventTickets({ event }) {
+  const db = useDB();
   const [sheet, setSheet] = React.useState(null); // 'ticket' | 'code' | null
   const [editing, setEditing] = React.useState(null); // ticket type being edited
+
+  const saveTicketType = (payload) => {
+    STORE.update(s => {
+      const ev = s.events.find(e => e.id === event.id);
+      if (!ev) return;
+      if (editing) {
+        const idx = ev.ticketTypes.findIndex(t => t.name === editing.name);
+        if (idx >= 0) ev.ticketTypes[idx] = { ...ev.ticketTypes[idx], ...payload };
+      } else {
+        ev.ticketTypes.push({ ...payload, sold: 0, color: payload.color || '#5B1EDC' });
+        ev.totalTickets = (ev.totalTickets || 0) + (payload.total || 0);
+      }
+    });
+    setSheet(null); setEditing(null);
+    window.__toast && window.__toast(editing ? 'Modificări salvate' : 'Tip de bilet creat','success');
+  };
+  const deleteTicketType = (name) => {
+    STORE.update(s => {
+      const ev = s.events.find(e => e.id === event.id);
+      if (!ev) return;
+      const t = ev.ticketTypes.find(x => x.name === name);
+      if (t) ev.totalTickets = Math.max(0, (ev.totalTickets || 0) - (t.total || 0));
+      ev.ticketTypes = ev.ticketTypes.filter(x => x.name !== name);
+    });
+    setSheet(null); setEditing(null);
+    window.__toast && window.__toast('Tip de bilet șters','success');
+  };
+  const savePromo = (payload) => {
+    STORE.update(s => { s.promoCodes.unshift({ ...payload, uses:'0/'+(payload.max||100), active:true }); });
+    setSheet(null);
+    window.__toast && window.__toast('Cod promo creat','success');
+  };
+  const deletePromo = (code) => {
+    STORE.update(s => { s.promoCodes = s.promoCodes.filter(c => c.code !== code); });
+    window.__toast && window.__toast('Cod șters','success');
+  };
+
   return (
     <>
       <div style={{display:'flex', gap:8, marginBottom:14}}>
@@ -202,8 +257,8 @@ function EventTickets({ event }) {
         </button>
       </div>
       <div className="card elevated" style={{padding:'4px 16px'}}>
-        {DEMO.promoCodes.map((c, i) => (
-          <div key={c.code} className="list-row" style={{borderColor: i === DEMO.promoCodes.length-1 ? 'transparent' : '#1f1f23'}}>
+        {db.promoCodes.map((c, i) => (
+          <div key={c.code} className="list-row" style={{borderColor: i === db.promoCodes.length-1 ? 'transparent' : '#1f1f23'}}>
             <div style={{width:32, height:32, borderRadius:8, background:'rgba(91,30,220,0.18)', display:'flex', alignItems:'center', justifyContent:'center'}}>
               <Icon name="ticket" size={14} color={c.active ? '#A77BFF' : '#52525B'}/>
             </div>
@@ -212,31 +267,46 @@ function EventTickets({ event }) {
               <div className="sub">{c.discount} • {c.uses} utilizate · {c.from}–{c.to}</div>
             </div>
             <span className={`badge ${c.active ? 'success dot' : 'neutral'}`}>{c.active ? 'Activ' : 'Expirat'}</span>
+            <button onClick={()=>{ if (confirm(`Ștergi codul ${c.code}?`)) deletePromo(c.code); }} style={{background:'transparent', border:'none', color:'#71717A', cursor:'pointer', padding:6, marginLeft:6}}>
+              <Icon name="trash" size={13}/>
+            </button>
           </div>
         ))}
       </div>
 
-      <AddTicketTypeSheet open={sheet === 'ticket'} editing={editing} onClose={()=>{ setSheet(null); setEditing(null); }} onSave={()=>{ setSheet(null); setEditing(null); window.__toast && window.__toast(editing ? 'Modificări salvate' : 'Tip de bilet creat','success'); }}/>
-      <AddPromoCodeSheet open={sheet === 'code'} onClose={()=>setSheet(null)} onSave={()=>{ setSheet(null); window.__toast && window.__toast('Cod promo creat','success'); }}/>
+      <AddTicketTypeSheet open={sheet === 'ticket'} editing={editing} onClose={()=>{ setSheet(null); setEditing(null); }} onSave={saveTicketType} onDelete={deleteTicketType}/>
+      <AddPromoCodeSheet open={sheet === 'code'} onClose={()=>setSheet(null)} onSave={savePromo}/>
     </>
   );
 }
 
 // =============== ORDERS ===============
 function EventOrders() {
+  const db = useDB();
   const [filter, setFilter] = React.useState('all');
+  const [q, setQ] = React.useState('');
   const filters = [
     { id:'all', lbl:'Toate' },
     { id:'paid', lbl:'Plătite' },
     { id:'refunded', lbl:'Refundate' },
     { id:'scanned', lbl:'Scanate' },
   ];
-  const list = DEMO.orders.filter(o => filter === 'all' ? true : filter === 'scanned' ? o.checkedIn > 0 : o.status === filter);
+  const list = db.orders
+    .filter(o => filter === 'all' ? true : filter === 'scanned' ? o.checkedIn > 0 : o.status === filter)
+    .filter(o => q ? (o.id + o.buyer + o.email).toLowerCase().includes(q.toLowerCase()) : true);
+
+  const refund = (id) => {
+    STORE.update(s => {
+      const o = s.orders.find(x => x.id === id);
+      if (o) o.status = 'refunded';
+    });
+    window.__toast && window.__toast('Comandă refundată','success');
+  };
 
   return (
     <>
       <div style={{position:'relative', marginBottom:12}}>
-        <input className="input" placeholder="ID, nume sau email..." style={{paddingLeft:38, fontSize:13}}/>
+        <input className="input" placeholder="ID, nume sau email..." value={q} onChange={e=>setQ(e.target.value)} style={{paddingLeft:38, fontSize:13}}/>
         <div style={{position:'absolute', left:14, top:'50%', transform:'translateY(-50%)', color:'#71717A'}}><Icon name="search" size={16}/></div>
       </div>
 
@@ -247,7 +317,9 @@ function EventOrders() {
       </div>
 
       <div className="card elevated" style={{padding:'4px 16px'}}>
-        {list.map((o, i) => (
+        {list.length === 0 ? (
+          <div style={{padding:'30px 0', textAlign:'center', color:'#71717A', fontFamily:'var(--font-secondary)', fontSize:12}}>Nicio comandă în această categorie.</div>
+        ) : list.map((o, i) => (
           <div key={o.id} className="list-row" style={{borderColor: i === list.length-1 ? 'transparent' : '#1f1f23'}}>
             <div className="avatar" style={{fontSize:10, background: o.status === 'refunded' ? '#3F3F46' : 'linear-gradient(135deg,#5B1EDC,#A77BFF)'}}>{o.buyer.split(' ').map(s=>s[0]).join('').slice(0,2)}</div>
             <div className="grow">
@@ -261,6 +333,9 @@ function EventOrders() {
                 {o.status === 'refunded' && <span className="badge danger dot">Refund</span>}
                 {o.checkedIn > 0 && <span className="badge info">Check-in</span>}
               </div>
+              {o.status === 'paid' && (
+                <button onClick={()=>{ if (confirm(`Refund comanda ${o.id}?`)) refund(o.id); }} style={{marginTop:4, background:'transparent', border:'none', color:'#71717A', fontFamily:'var(--font-primary)', fontWeight:600, fontSize:10, cursor:'pointer', textDecoration:'underline'}}>Refund</button>
+              )}
             </div>
           </div>
         ))}
@@ -271,20 +346,42 @@ function EventOrders() {
 
 // =============== GUESTS ===============
 function EventGuests() {
+  const db = useDB();
   const [open, setOpen] = React.useState(false);
   const [kind, setKind] = React.useState('all'); // all | nominala | nenominala | guestlist
-  const filtered = DEMO.guests.filter(g => kind === 'all' ? true : g.kind === kind);
-  const scanned = DEMO.guests.filter(g => g.scanned).length;
+  const filtered = db.guests.filter(g => kind === 'all' ? true : g.kind === kind);
+  const scanned = db.guests.filter(g => g.scanned).length;
   const counts = {
-    nominala: DEMO.guests.filter(g => g.kind === 'nominala').length,
-    nenominala: DEMO.guests.filter(g => g.kind === 'nenominala').length,
-    guestlist: DEMO.guests.filter(g => g.kind === 'guestlist').length,
+    nominala: db.guests.filter(g => g.kind === 'nominala').length,
+    nenominala: db.guests.filter(g => g.kind === 'nenominala').length,
+    guestlist: db.guests.filter(g => g.kind === 'guestlist').length,
+  };
+  const removeGuest = (name) => STORE.update(s => { s.guests = s.guests.filter(g => g.name !== name); });
+  const addGuests = (payload) => {
+    STORE.update(s => {
+      if (payload.kind === 'nominala') {
+        s.guests.push({ name: `${payload.firstName} ${payload.lastName}`.trim(), contact: payload.email, type:'Invitație', kind:'nominala', scanned:false, time:null });
+      } else if (payload.kind === 'nenominala') {
+        const count = parseInt(payload.count, 10) || 1;
+        const base = 'INV-' + Math.floor(1000 + Math.random()*8999);
+        for (let i = 0; i < count; i++) {
+          s.guests.push({ name: `Cod ${base}-${i+1}`, contact: 'Generat acum', type:'Invitație', kind:'nenominala', scanned:false, time:null });
+        }
+      } else if (payload.kind === 'guestlist') {
+        const lines = (payload.bulkText || '').split('\n').map(l => l.trim()).filter(Boolean);
+        const names = lines.length ? lines : [payload.fileName || 'Listă Excel'];
+        names.forEach(n => s.guests.push({ name: n, contact: 'Import Excel', type:'Invitație', kind:'guestlist', scanned:false, time:null }));
+      }
+    });
+    setOpen(false);
+    const msg = payload.kind === 'nenominala' ? 'Coduri generate' : payload.kind === 'guestlist' ? 'Listă încărcată' : 'Invitație trimisă';
+    window.__toast && window.__toast(msg,'success');
   };
   return (
     <>
       <div style={{display:'grid', gridTemplateColumns:'1fr 1fr', gap:10, marginBottom:14}}>
-        <Stat num={DEMO.guests.length} lbl="Total invitați"/>
-        <Stat num={scanned} suffix={`/${DEMO.guests.length}`} lbl="Check-in" brand/>
+        <Stat num={db.guests.length} lbl="Total invitați"/>
+        <Stat num={scanned} suffix={`/${db.guests.length}`} lbl="Check-in" brand/>
       </div>
 
       <div style={{display:'flex', gap:8, marginBottom:14}}>
@@ -296,7 +393,7 @@ function EventGuests() {
       {/* Segmented filter for the 3 types */}
       <div style={{display:'flex', gap:4, padding:4, background:'#131316', borderRadius:12, border:'1px solid #1f1f23', marginBottom:14, overflowX:'auto', scrollbarWidth:'none'}}>
         {[
-          {id:'all', lbl:'Toate', count: DEMO.guests.length},
+          {id:'all', lbl:'Toate', count: db.guests.length},
           {id:'nominala', lbl:'Nominale', count: counts.nominala},
           {id:'nenominala', lbl:'Nenominale', count: counts.nenominala},
           {id:'guestlist', lbl:'Guestlist', count: counts.guestlist},
@@ -321,15 +418,20 @@ function EventGuests() {
                 color: g.kind === 'nominala' ? '#A77BFF' : g.kind === 'nenominala' ? '#F59E0B' : '#22C55E'
               }}>{g.kind === 'nominala' ? 'Nominală' : g.kind === 'nenominala' ? 'Nenominală' : 'Guestlist'}</span></div>
             </div>
-            {g.scanned ? (
-              <span className="badge success">{g.time}</span>
-            ) : (
-              <span className="badge neutral">În așteptare</span>
-            )}
+            <div style={{display:'flex', alignItems:'center', gap:6}}>
+              {g.scanned ? (
+                <span className="badge success">{g.time}</span>
+              ) : (
+                <span className="badge neutral">În așteptare</span>
+              )}
+              <button onClick={()=>{ if (confirm(`Ștergi „${g.name}"?`)) removeGuest(g.name); }} style={{background:'transparent', border:'none', color:'#71717A', cursor:'pointer', padding:6}}>
+                <Icon name="trash" size={13}/>
+              </button>
+            </div>
           </div>
         ))}
       </div>
-      <SendInvitationSheet open={open} onClose={()=>setOpen(false)} onSend={()=>{ setOpen(false); window.__toast && window.__toast('Invitație trimisă','success'); }}/>
+      <SendInvitationSheet open={open} onClose={()=>setOpen(false)} onSend={addGuests}/>
     </>
   );
 }
@@ -357,6 +459,7 @@ function EventMarketing() {
 
 // =============== FINANCE (per event) ===============
 function EventFinance({ event }) {
+  const db = useDB();
   return (
     <>
       <div className="card" style={{background:'linear-gradient(135deg,#5B1EDC 0%,#2a0a6e 100%)', border:'none', padding:18, marginBottom:14}}>
@@ -382,7 +485,7 @@ function EventFinance({ event }) {
 
       <div className="card elevated" style={{marginBottom:14}}>
         <div className="t-meta" style={{marginBottom:8}}>Venit pe zile</div>
-        <BarChart data={DEMO.chart7d} labels={DEMO.chartDays}/>
+        <BarChart data={db.chart7d} labels={db.chartDays}/>
       </div>
 
       <div className="h-section" style={{marginBottom:10}}>Breakdown pe tipuri</div>
@@ -406,13 +509,14 @@ function EventFinance({ event }) {
 
 // =============== STAFF ===============
 function EventStaff() {
+  const db = useDB();
   const [open, setOpen] = React.useState(false);
   return (
     <>
       <button className="btn pill" style={{marginBottom:14}} onClick={()=>setOpen(true)}><Icon name="plus" size={14}/> Asignează membru</button>
 
       <div className="card elevated" style={{padding:'4px 16px'}}>
-        {DEMO.team.slice(0,4).map((m,i) => (
+        {db.team.slice(0,4).map((m,i) => (
           <div key={m.email} className="list-row" style={{borderColor: i === 3 ? 'transparent' : '#1f1f23'}}>
             <div className="avatar">{m.initials}</div>
             <div className="grow">
@@ -439,7 +543,14 @@ function EventStaff() {
           </div>
         </div>
       </div>
-      <AddStaffSheet open={open} onClose={()=>setOpen(false)} eventScope="Beach, Please!" onSend={()=>{ setOpen(false); window.__toast && window.__toast('Invitație trimisă','success'); }}/>
+      <AddStaffSheet open={open} onClose={()=>setOpen(false)} eventScope="Beach, Please!" onSend={(payload)=>{
+        STORE.update(s => {
+          const initials = (payload.email || 'NX').split(/[@.]/)[0].slice(0,2).toUpperCase();
+          s.team.push({ name: payload.email.split('@')[0], email: payload.email, role: payload.role, status:'invited', initials });
+        });
+        setOpen(false);
+        window.__toast && window.__toast('Invitație trimisă','success');
+      }}/>
     </>
   );
 }
@@ -495,15 +606,17 @@ function EventSettings({ event }) {
   );
 }
 
-function Toggle({ lbl, sub, on: defaultOn }) {
+function Toggle({ lbl, sub, on: defaultOn, onChange }) {
   const [on, setOn] = React.useState(defaultOn);
+  React.useEffect(() => { setOn(defaultOn); }, [defaultOn]);
+  const toggle = () => { const next = !on; setOn(next); onChange && onChange(next); };
   return (
     <div className="list-row" style={{padding:'14px 0'}}>
       <div className="grow">
         <div style={{fontFamily:'var(--font-primary)', fontWeight:700, fontSize:13, color:'#fff', letterSpacing:'-0.01em'}}>{lbl}</div>
         <div className="t-muted" style={{fontSize:11, marginTop:3}}>{sub}</div>
       </div>
-      <button onClick={()=>setOn(!on)} style={{width:42, height:24, borderRadius:999, background: on ? '#5B1EDC' : '#3F3F46', border:'none', cursor:'pointer', padding:2, position:'relative', transition:'background 200ms'}}>
+      <button onClick={toggle} style={{width:42, height:24, borderRadius:999, background: on ? '#5B1EDC' : '#3F3F46', border:'none', cursor:'pointer', padding:2, position:'relative', transition:'background 200ms'}}>
         <div style={{width:20, height:20, borderRadius:'50%', background:'#fff', transform: on ? 'translateX(18px)' : 'translateX(0)', transition:'transform 200ms var(--ease-out)'}}/>
       </button>
     </div>

@@ -201,4 +201,52 @@ window.DEMO = {
   // 7-day sales chart values
   chart7d: [42, 28, 61, 78, 45, 92, 84],
   chartDays: ["L", "Ma", "Mi", "J", "V", "S", "D"],
+
+  // 30-day sales chart values
+  chart30d: [12, 28, 42, 18, 55, 31, 77, 45, 80, 52, 38, 29, 61, 73, 55, 82, 49, 66, 71, 58, 90, 82, 77, 65, 88, 71, 95, 84, 92, 88],
+  chartDays30: Array.from({length:30}, (_,i)=>String(i+1)),
 };
+
+// =================================================================
+// REACTIVE STORE — persists to localStorage so add / delete work
+// across screens without a backend.
+// =================================================================
+(function () {
+  const KEY = '2nite-organizer-db-v3';
+  const deepClone = (o) => JSON.parse(JSON.stringify(o));
+
+  let state;
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY));
+    state = saved && typeof saved === 'object' ? saved : deepClone(window.DEMO);
+  } catch (_) {
+    state = deepClone(window.DEMO);
+  }
+
+  const listeners = new Set();
+  const subscribe = (l) => { listeners.add(l); return () => listeners.delete(l); };
+  const getSnapshot = () => state;
+  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (_) {} };
+  const notify = () => { listeners.forEach((l) => l()); };
+
+  const update = (fn) => {
+    const next = deepClone(state);
+    fn(next);
+    state = next;
+    persist();
+    notify();
+  };
+
+  const reset = () => {
+    state = deepClone(window.DEMO);
+    persist();
+    notify();
+  };
+
+  window.STORE = { subscribe, getSnapshot, update, reset };
+  window.useDB = function useDB() {
+    return React.useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  };
+
+  window.resetDB = reset;
+})();

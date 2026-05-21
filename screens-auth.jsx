@@ -119,7 +119,7 @@ function ForgotScreen({ onBack, onSent }) {
   );
 }
 
-function OrgPickerScreen({ orgs, onPick }) {
+function OrgPickerScreen({ orgs, onPick, onCreate }) {
   return (
     <div className="screen fade-in" style={{background:'#0a0a0b'}}>
       <div style={{position:'absolute', top:-100, right:-50, width:300, height:300, borderRadius:'50%', background:'#5B1EDC', filter:'blur(120px)', opacity:0.25, pointerEvents:'none'}}/>
@@ -158,7 +158,7 @@ function OrgPickerScreen({ orgs, onPick }) {
           ))}
         </div>
 
-        <button className="btn secondary" style={{marginTop:18, fontSize:13, padding:'14px 20px'}}>
+        <button className="btn secondary" style={{marginTop:18, fontSize:13, padding:'14px 20px'}} onClick={onCreate}>
           <Icon name="plus" size={16}/> Creează organizație nouă
         </button>
       </div>

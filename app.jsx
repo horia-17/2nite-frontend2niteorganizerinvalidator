@@ -1,6 +1,7 @@
 // app.jsx — Main App: routing, frame, launcher
 
 function App({ onRouteChange }) {
+  const db = useDB();
   const [route, setRoute] = React.useState('login');
   const [tab, setTab] = React.useState('home');
   const [orgId, setOrgId] = React.useState(null);
@@ -8,9 +9,10 @@ function App({ onRouteChange }) {
   const [eventTab, setEventTab] = React.useState('overview');
   const [toast, setToast] = React.useState(null);
   const [notifOpen, setNotifOpen] = React.useState(false);
+  const [newOrgOpen, setNewOrgOpen] = React.useState(false);
 
-  const org = DEMO.orgs.find(o => o.id === orgId) || DEMO.orgs[0];
-  const event = DEMO.events.find(e => e.id === eventId) || DEMO.events[0];
+  const org = db.orgs.find(o => o.id === orgId) || db.orgs[0];
+  const event = db.events.find(e => e.id === eventId) || db.events[0];
 
   const goto = (r, opts = {}) => {
     setRoute(r);
@@ -51,20 +53,20 @@ function App({ onRouteChange }) {
   if (route === 'login') content = <LoginScreen onLogin={onLogin} onRegister={()=>goto('register')} onForgot={()=>goto('forgot')}/>;
   else if (route === 'register') content = <OrganizerOnboardingScreen onBack={()=>goto('login')} onDone={()=>{ showToast('Cont creat — bine ai venit!'); onLogin(); }}/>;
   else if (route === 'forgot') content = <ForgotScreen onBack={()=>goto('login')} onSent={()=>{ showToast('Email trimis'); goto('login'); }}/>;
-  else if (route === 'orgs') content = <OrgPickerScreen orgs={DEMO.orgs} onPick={onPickOrg}/>;
-  else if (route === 'home') content = <OrgDashboard org={org} events={DEMO.events} onOpenEvent={onOpenEvent} onScan={()=>onScanEvent()} onSwitchOrg={()=>goto('orgs')} onNotifications={()=>setNotifOpen(true)} onCreate={()=>goto('createEvent')} onAllEvents={()=>onNav('events')}/>;
-  else if (route === 'events') content = <EventsListScreen events={DEMO.events} onOpen={onOpenEvent} onScan={onScanEvent} onCreate={()=>goto('createEvent')}/>;
-  else if (route === 'marketing') content = <MarketingScreen events={DEMO.events} onOpenEvent={onOpenEvent}/>;
-  else if (route === 'profile') content = <ProfileScreen user={DEMO.user} org={org} onSwitchOrg={()=>goto('orgs')} onLogout={onLogout} onGo={(id)=>goto(id)}/>;
+  else if (route === 'orgs') content = <OrgPickerScreen orgs={db.orgs} onPick={onPickOrg} onCreate={()=>setNewOrgOpen(true)}/>;
+  else if (route === 'home') content = <OrgDashboard org={org} events={db.events} onOpenEvent={onOpenEvent} onScan={()=>onScanEvent()} onSwitchOrg={()=>goto('orgs')} onNotifications={()=>setNotifOpen(true)} onCreate={()=>goto('createEvent')} onAllEvents={()=>onNav('events')}/>;
+  else if (route === 'events') content = <EventsListScreen events={db.events} onOpen={onOpenEvent} onScan={onScanEvent} onCreate={()=>goto('createEvent')}/>;
+  else if (route === 'marketing') content = <MarketingScreen events={db.events} onOpenEvent={onOpenEvent}/>;
+  else if (route === 'profile') content = <ProfileScreen user={db.user} org={org} onSwitchOrg={()=>goto('orgs')} onLogout={onLogout} onGo={(id)=>goto(id)}/>;
   else if (route === 'team') content = <TeamScreen onBack={()=>goto('profile')} onInvite={()=>showToast('Invitație trimisă','success')}/>;
   else if (route === 'finance') content = <FinanceScreen onBack={tab === 'finance' ? null : ()=>goto('profile')}/>;
   else if (route === 'orgSettings') content = <OrgSettingsScreen onBack={()=>goto('profile')}/>;
-  else if (route === 'editProfile') content = <EditProfileScreen user={DEMO.user} onBack={()=>goto('profile')} onSave={()=>{ showToast('Profil actualizat'); goto('profile'); }}/>;
+  else if (route === 'editProfile') content = <EditProfileScreen user={db.user} onBack={()=>goto('profile')} onSave={()=>{ showToast('Profil actualizat'); goto('profile'); }}/>;
   else if (route === 'notifSettings') content = <NotifSettingsScreen onBack={()=>goto('profile')}/>;
   else if (route === 'security') content = <SecurityScreen onBack={()=>goto('profile')} onChanged={()=>{ showToast('Parolă schimbată'); goto('profile'); }}/>;
   else if (route === 'support') content = <SupportScreen onBack={()=>goto('profile')}/>;
   else if (route === 'createEvent') content = <CreateEventScreen onBack={()=>goto(tab === 'events' ? 'events' : 'home')} onCreated={()=>{ showToast('Eveniment publicat'); goto(tab === 'events' ? 'events' : 'home'); }}/>;
-  else if (route === 'chooseScan') content = <ChooseScanEventScreen events={DEMO.events} onClose={()=>goto(tab === 'events' ? 'events' : 'home')} onPick={onPickScanEvent}/>;
+  else if (route === 'chooseScan') content = <ChooseScanEventScreen events={db.events} onClose={()=>goto(tab === 'events' ? 'events' : 'home')} onPick={onPickScanEvent}/>;
   else if (route === 'scanner') content = <ScannerScreen event={event} onClose={()=>goto('home',{tab:'home'})}/>;
   else if (route === 'event') content = <EventDetailScreen event={event} onBack={()=>goto('events',{tab:'events'})} onScan={onScanEvent} initialTab={eventTab}/>;
 
@@ -78,6 +80,19 @@ function App({ onRouteChange }) {
             <Sheet open={notifOpen} onClose={()=>setNotifOpen(false)} title="Notificări">
               <NotificationsList/>
             </Sheet>
+          )}
+          {newOrgOpen && (
+            <NewOrgSheet
+              onClose={()=>setNewOrgOpen(false)}
+              onCreate={(o)=>{
+                const id = 'org-' + Date.now();
+                STORE.update(s => { s.orgs.push({ ...o, id, role:'Owner', stats:{events:0, revenue:'0'} }); });
+                setNewOrgOpen(false);
+                setOrgId(id);
+                showToast('Organizație creată');
+                goto('home', {tab:'home'});
+              }}
+            />
           )}
         </div>
         {showBottomNav && <BottomNav active={tab} onNav={onNav} onScan={()=>onScanEvent()}/>}
@@ -218,6 +233,10 @@ function SupportScreen({ onBack }) {
           <div className="list-row"><div style={{width:32, height:32, borderRadius:8, background:'#1f1f23', display:'flex', alignItems:'center', justifyContent:'center'}}><Icon name="user" size={14} color="#A1A1AA"/></div><div className="grow"><div className="title">+40 213 884 421</div><div className="sub">L-V, 9:00–18:00</div></div></div>
           <div className="list-row" style={{borderColor:'transparent'}}><div style={{width:32, height:32, borderRadius:8, background:'#1f1f23', display:'flex', alignItems:'center', justifyContent:'center'}}><Icon name="alert" size={14} color="#A1A1AA"/></div><div className="grow"><div className="title">Centru de ajutor</div><div className="sub">help.2nite.ro</div></div></div>
         </div>
+        <button onClick={()=>{ if (confirm('Resetezi datele demo? Vei pierde tot ce ai adăugat/șters local.')) { window.resetDB && window.resetDB(); window.__toast && window.__toast('Date demo restaurate','success'); } }} className="btn secondary" style={{marginBottom:18}}>
+          <Icon name="trash" size={14}/> Resetează datele demo
+        </button>
+
         <div className="t-meta" style={{padding:'0 4px', marginBottom:10}}>Întrebări frecvente</div>
         <div className="card elevated" style={{padding:'4px 16px'}}>
           {[
@@ -234,6 +253,34 @@ function SupportScreen({ onBack }) {
         </div>
       </div>
     </div>
+  );
+}
+
+// ============== NEW ORG SHEET ==============
+function NewOrgSheet({ onClose, onCreate }) {
+  const [name, setName] = React.useState('');
+  const [cui, setCui] = React.useState('');
+  const [submitted, setSubmitted] = React.useState(false);
+  const logo = (name || 'NX').split(' ').filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase().slice(0,2) || 'NX';
+  const valid = name.trim().length > 1;
+  const submit = () => {
+    setSubmitted(true);
+    if (!valid) return;
+    onCreate({ name: name.trim(), logo, cui: cui.trim() });
+  };
+  return (
+    <Sheet open={true} onClose={onClose} title="Organizație nouă">
+      <div style={{display:'flex', flexDirection:'column', gap:14, paddingBottom:14}}>
+        <p className="t-muted" style={{marginTop:0, marginBottom:0}}>Adaugă o organizație nouă la contul tău. Vei putea completa restul detaliilor în Setări organizație.</p>
+        <div>
+          <label className="label">Nume organizație *</label>
+          <input className="input" placeholder="2NITE MEDIA S.R.L." value={name} onChange={e=>setName(e.target.value)} autoFocus/>
+          {submitted && !valid && <div style={{color:'#F87171', fontFamily:'var(--font-secondary)', fontSize:11, marginTop:6}}>Numele este obligatoriu.</div>}
+        </div>
+        <div><label className="label">CUI (opțional)</label><input className="input" placeholder="RO 12345678" value={cui} onChange={e=>setCui(e.target.value)}/></div>
+        <button className="btn primary" onClick={submit}>Creează organizație</button>
+      </div>
+    </Sheet>
   );
 }
 

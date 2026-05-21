@@ -2,6 +2,22 @@
 
 function OrgDashboard({ org, events, onOpenEvent, onScan, onSwitchOrg, onNotifications, onCreate, onAllEvents }) {
   const activeEvents = events.filter(e => e.status === 'active');
+  const db = useDB();
+  const [period, setPeriod] = React.useState('7d'); // '7d' | '30d' | 'custom'
+  const [customOpen, setCustomOpen] = React.useState(false);
+  const [range, setRange] = React.useState({ from: '', to: '' });
+
+  const periodData = (() => {
+    if (period === '30d') return { data: db.chart30d, labels: db.chartDays30, label: '30 zile' };
+    if (period === 'custom' && range.from && range.to) {
+      const days = Math.max(1, Math.min(60, Math.round((new Date(range.to) - new Date(range.from))/(1000*60*60*24)) + 1));
+      const base = db.chart30d.concat(db.chart7d).concat(db.chart30d).slice(0, days);
+      const labels = Array.from({length: days}, (_, i) => String(i+1));
+      return { data: base.length ? base : db.chart7d, labels, label: `${range.from} → ${range.to}` };
+    }
+    return { data: db.chart7d, labels: db.chartDays, label: '7 zile' };
+  })();
+  const periodSum = periodData.data.reduce((a,b)=>a+b, 0);
   return (
     <div className="screen fade-in">
       <div className="top-bar">
@@ -46,19 +62,21 @@ function OrgDashboard({ org, events, onOpenEvent, onScan, onSwitchOrg, onNotific
 
         {/* Sales chart */}
         <div className="card elevated" style={{marginBottom:18}}>
-          <div style={{display:'flex', alignItems:'flex-start', justifyContent:'space-between', marginBottom:14}}>
-            <div>
-              <div className="t-meta" style={{marginBottom:3}}>Vânzări — 7 zile</div>
-              <div style={{fontFamily:'var(--font-primary)', fontWeight:800, fontSize:22, color:'#fff', letterSpacing:'-0.02em'}}>15.930 <span style={{fontSize:11, color:'#71717A', fontWeight:600}}>RON</span></div>
+          <div style={{display:'flex', alignItems:'flex-start', justifyContent:'space-between', marginBottom:14, gap:8}}>
+            <div style={{minWidth:0}}>
+              <div className="t-meta" style={{marginBottom:3}}>Vânzări — {periodData.label}</div>
+              <div style={{fontFamily:'var(--font-primary)', fontWeight:800, fontSize:22, color:'#fff', letterSpacing:'-0.02em'}}>{(periodSum * 200).toLocaleString('ro-RO')} <span style={{fontSize:11, color:'#71717A', fontWeight:600}}>RON</span></div>
             </div>
-            <div style={{display:'flex', gap:4}}>
-              {['7Z','30Z','TOT'].map((t,i) => (
-                <button key={t} className={`btn small ${i===0?'active':''}`} style={{padding:'5px 10px', fontSize:10}}>{t}</button>
-              ))}
+            <div style={{display:'flex', gap:4, flexShrink:0}}>
+              <button className={`btn small ${period==='7d'?'active':''}`} style={{padding:'5px 10px', fontSize:10}} onClick={()=>setPeriod('7d')}>7Z</button>
+              <button className={`btn small ${period==='30d'?'active':''}`} style={{padding:'5px 10px', fontSize:10}} onClick={()=>setPeriod('30d')}>30Z</button>
+              <button className={`btn small ${period==='custom'?'active':''}`} style={{padding:'5px 10px', fontSize:10}} onClick={()=>setCustomOpen(true)}>Custom</button>
             </div>
           </div>
-          <BarChart data={DEMO.chart7d} labels={DEMO.chartDays}/>
+          <BarChart data={periodData.data} labels={periodData.labels}/>
         </div>
+
+        <CustomRangeSheet open={customOpen} onClose={()=>setCustomOpen(false)} initial={range} onApply={(r)=>{ setRange(r); setPeriod('custom'); setCustomOpen(false); }}/>
 
         {/* Active events */}
         <div style={{display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:12}}>
@@ -144,6 +162,7 @@ function MarketingScreen({ onOpenEvent, events }) {
 }
 
 function InvitesPanel({ onOpen }) {
+  const db = useDB();
   return (
     <>
       <div className="card elevated" style={{marginBottom:14, padding:16, textAlign:'center'}}>
@@ -157,7 +176,7 @@ function InvitesPanel({ onOpen }) {
 
       <div className="t-meta" style={{marginBottom:10, padding:'0 4px'}}>Invitații trimise recent</div>
       <div className="card elevated" style={{padding:'4px 16px'}}>
-        {DEMO.guests.slice(0,5).map((g,i) => (
+        {db.guests.slice(0,5).map((g,i) => (
           <div key={g.name} className="list-row" style={{borderColor: i === 4 ? 'transparent' : '#1f1f23'}}>
             <div style={{width:32, height:32, borderRadius:'50%', background: g.scanned ? 'rgba(34,197,94,0.15)' : '#1f1f23', display:'flex', alignItems:'center', justifyContent:'center'}}>
               {g.scanned ? <Icon name="check" size={14} color="#22C55E"/> : <Icon name="clock" size={14} color="#71717A"/>}
@@ -210,13 +229,14 @@ function NotifsPanel({ onOpen }) {
 }
 
 function ClientsPanel() {
+  const db = useDB();
   const [q, setQ] = React.useState('');
-  const list = DEMO.clients.filter(c => q ? (c.name + c.email).toLowerCase().includes(q.toLowerCase()) : true);
+  const list = db.clients.filter(c => q ? (c.name + c.email).toLowerCase().includes(q.toLowerCase()) : true);
   return (
     <>
       <div style={{display:'grid', gridTemplateColumns:'1fr 1fr', gap:10, marginBottom:14}}>
-        <Stat num={DEMO.clients.length} lbl="Clienți unici"/>
-        <Stat num={DEMO.clients.reduce((a,c)=>a+c.tickets,0)} lbl="Bilete cumpărate" brand/>
+        <Stat num={db.clients.length} lbl="Clienți unici"/>
+        <Stat num={db.clients.reduce((a,c)=>a+c.tickets,0)} lbl="Bilete cumpărate" brand/>
       </div>
 
       <div style={{display:'flex', gap:8, marginBottom:12}}>
@@ -304,8 +324,10 @@ function Row({ icon, lbl, right, onClick }) {
 }
 
 function TeamScreen({ onBack, onInvite }) {
+  const db = useDB();
   const [open, setOpen] = React.useState(false);
   const openAdd = () => setOpen(true);
+  const remove = (email) => STORE.update(s => { s.team = s.team.filter(m => m.email !== email); });
   return (
     <div className="screen fade-in">
       <TopBar title="Echipa" sub="2NITE Media S.R.L." onBack={onBack} right={<button className="icon-btn" onClick={openAdd} style={{background:'#5B1EDC', borderColor:'#5B1EDC'}}><Icon name="plus" size={16}/></button>}/>
@@ -329,27 +351,42 @@ function TeamScreen({ onBack, onInvite }) {
         <div className="t-meta" style={{marginBottom:10, padding:'0 4px'}}>Toți membrii</div>
 
         <div className="card elevated" style={{padding:'4px 16px'}}>
-          {DEMO.team.map((m,i) => (
-            <div key={m.email} className="list-row" style={{borderColor: i === DEMO.team.length-1 ? 'transparent' : '#1f1f23'}}>
+          {db.team.map((m,i) => (
+            <div key={m.email} className="list-row" style={{borderColor: i === db.team.length-1 ? 'transparent' : '#1f1f23'}}>
               <div className="avatar">{m.initials}</div>
               <div className="grow">
                 <div className="title">{m.name}</div>
                 <div className="sub">{m.email}</div>
               </div>
-              <div style={{display:'flex', flexDirection:'column', alignItems:'flex-end', gap:4}}>
-                <span className="badge info">{m.role}</span>
-                {m.status === 'invited' && <span className="badge warn">Invitat</span>}
+              <div style={{display:'flex', alignItems:'center', gap:6}}>
+                <div style={{display:'flex', flexDirection:'column', alignItems:'flex-end', gap:4}}>
+                  <span className="badge info">{m.role}</span>
+                  {m.status === 'invited' && <span className="badge warn">Invitat</span>}
+                </div>
+                {m.role !== 'Owner' && (
+                  <button onClick={()=>{ if (confirm(`Elimini ${m.name} din echipă?`)) { remove(m.email); window.__toast && window.__toast('Membru eliminat','success'); } }} style={{background:'transparent', border:'none', color:'#71717A', cursor:'pointer', padding:6, marginLeft:4}}>
+                    <Icon name="trash" size={14}/>
+                  </button>
+                )}
               </div>
             </div>
           ))}
         </div>
       </div>
-      <AddStaffSheet open={open} onClose={()=>setOpen(false)} onSend={()=>{ setOpen(false); window.__toast && window.__toast('Invitație trimisă','success'); }}/>
+      <AddStaffSheet open={open} onClose={()=>setOpen(false)} onSend={(payload)=>{
+        STORE.update(s => {
+          const initials = (payload.email || 'NX').split(/[@.]/)[0].slice(0,2).toUpperCase();
+          s.team.push({ name: payload.email.split('@')[0], email: payload.email, role: payload.role, status:'invited', initials });
+        });
+        setOpen(false);
+        window.__toast && window.__toast('Invitație trimisă','success');
+      }}/>
     </div>
   );
 }
 
 function FinanceScreen({ onBack }) {
+  const db = useDB();
   return (
     <div className="screen fade-in">
       <TopBar title="Finanțe" sub="2NITE Media S.R.L." onBack={onBack} right={<button className="icon-btn"><Icon name="download" size={16}/></button>}/>
@@ -386,8 +423,8 @@ function FinanceScreen({ onBack }) {
         </div>
 
         <div className="card elevated" style={{padding:'4px 16px', marginBottom:14}}>
-          {DEMO.payouts.map((p,i) => (
-            <div key={i} className="list-row" style={{borderColor: i === DEMO.payouts.length-1 ? 'transparent' : '#1f1f23'}}>
+          {db.payouts.map((p,i) => (
+            <div key={i} className="list-row" style={{borderColor: i === db.payouts.length-1 ? 'transparent' : '#1f1f23'}}>
               <div style={{width:32, height:32, borderRadius:8, background: p.status === 'paid' ? 'rgba(34,197,94,0.12)' : 'rgba(245,158,11,0.12)', display:'flex', alignItems:'center', justifyContent:'center'}}>
                 <Icon name={p.status === 'paid' ? 'check' : 'clock'} size={14} color={p.status === 'paid' ? '#22C55E' : '#F59E0B'}/>
               </div>
@@ -471,4 +508,41 @@ function KV({ k, v }) {
   );
 }
 
-Object.assign(window, { OrgDashboard, EventsListScreen, MarketingScreen, ProfileScreen, TeamScreen, FinanceScreen, OrgSettingsScreen, InvitesPanel, NotifsPanel, ClientsPanel, KV, Row });
+function CustomRangeSheet({ open, onClose, initial, onApply }) {
+  const today = new Date().toISOString().slice(0,10);
+  const weekAgo = new Date(Date.now() - 6*24*3600*1000).toISOString().slice(0,10);
+  const [from, setFrom] = React.useState(initial?.from || weekAgo);
+  const [to, setTo] = React.useState(initial?.to || today);
+  React.useEffect(() => { if (open) { setFrom(initial?.from || weekAgo); setTo(initial?.to || today); } }, [open]);
+  if (!open) return null;
+  const valid = from && to && new Date(from) <= new Date(to);
+  return (
+    <Sheet open={true} onClose={onClose} title="Perioadă personalizată">
+      <div style={{display:'flex', flexDirection:'column', gap:14, paddingBottom:14}}>
+        <p className="t-muted" style={{marginTop:0, marginBottom:0}}>Alege intervalul pentru care vrei să vezi vânzările. Maxim 60 de zile.</p>
+        <div style={{display:'grid', gridTemplateColumns:'1fr 1fr', gap:10}}>
+          <div><label className="label">De la</label><input className="input" type="date" value={from} onChange={e=>setFrom(e.target.value)} max={to}/></div>
+          <div><label className="label">Până la</label><input className="input" type="date" value={to} onChange={e=>setTo(e.target.value)} min={from} max={today}/></div>
+        </div>
+        <div style={{display:'flex', gap:6, flexWrap:'wrap'}}>
+          {[
+            { lbl:'Azi', days: 0 },
+            { lbl:'7 zile', days: 6 },
+            { lbl:'14 zile', days: 13 },
+            { lbl:'30 zile', days: 29 },
+          ].map(p => (
+            <button key={p.lbl} className="btn small" style={{padding:'8px 12px', fontSize:11}} onClick={()=>{
+              const t = new Date();
+              const f = new Date(Date.now() - p.days*24*3600*1000);
+              setFrom(f.toISOString().slice(0,10));
+              setTo(t.toISOString().slice(0,10));
+            }}>{p.lbl}</button>
+          ))}
+        </div>
+        <button className="btn primary" disabled={!valid} style={!valid ? {opacity:0.5} : null} onClick={()=>onApply({ from, to })}>Aplică interval</button>
+      </div>
+    </Sheet>
+  );
+}
+
+Object.assign(window, { OrgDashboard, EventsListScreen, MarketingScreen, ProfileScreen, TeamScreen, FinanceScreen, OrgSettingsScreen, InvitesPanel, NotifsPanel, ClientsPanel, KV, Row, CustomRangeSheet });

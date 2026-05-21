@@ -1,19 +1,30 @@
 // scanner.jsx — Scanner (camera + result states + manual + recent)
 
 function ScannerScreen({ event, onClose, onManual }) {
+  const [permission, setPermission] = React.useState(() => {
+    try { return localStorage.getItem('2nite-camera-allowed') === '1' ? 'granted' : 'asking'; }
+    catch { return 'asking'; }
+  });
   const [phase, setPhase] = React.useState('scanning'); // scanning | result
   const [scanIdx, setScanIdx] = React.useState(0);
   const [count, setCount] = React.useState({ scanned: 0, total: event?.totalTickets || 198 });
   const [flash, setFlash] = React.useState(false);
   const [showRecent, setShowRecent] = React.useState(false);
-  const [recent, setRecent] = React.useState(DEMO.recentScans);
+  const db = useDB();
+  const [recent, setRecent] = React.useState(db.recentScans);
   const [manualOpen, setManualOpen] = React.useState(false);
+
+  const grantCamera = () => {
+    try { localStorage.setItem('2nite-camera-allowed', '1'); } catch (_) {}
+    setPermission('granted');
+  };
 
   // Auto-advance: scanning phase auto-resolves after ~2.4s
   React.useEffect(() => {
+    if (permission !== 'granted') return;
     if (phase !== 'scanning') return;
     const t = setTimeout(() => {
-      const s = DEMO.scans[scanIdx % DEMO.scans.length];
+      const s = db.scans[scanIdx % db.scans.length];
       setPhase('result');
       if (s.result === 'valid') {
         setCount(c => ({ ...c, scanned: c.scanned + 1 }));
@@ -21,14 +32,47 @@ function ScannerScreen({ event, onClose, onManual }) {
       }
     }, 2400);
     return () => clearTimeout(t);
-  }, [phase, scanIdx]);
+  }, [phase, scanIdx, permission, db.scans]);
 
   const next = () => {
     setScanIdx(i => i + 1);
     setPhase('scanning');
   };
 
-  const result = DEMO.scans[scanIdx % DEMO.scans.length];
+  const result = db.scans[scanIdx % db.scans.length];
+
+  if (permission === 'asking') {
+    return (
+      <div className="screen fade-in" style={{background:'#000'}}>
+        <div className="scanner-bg" style={{opacity:0.35}}/>
+        <div className="top-bar" style={{position:'relative', zIndex:5}}>
+          <button className="icon-btn" onClick={onClose} style={{background:'rgba(255,255,255,0.08)', borderColor:'rgba(255,255,255,0.12)'}}>
+            <Icon name="x" size={18}/>
+          </button>
+          <div style={{textAlign:'center', flex:1}}>
+            <div style={{fontFamily:'var(--font-secondary)', fontSize:10, color:'rgba(255,255,255,0.7)', textTransform:'uppercase', letterSpacing:'0.08em', fontWeight:600}}>Scanner</div>
+            <div style={{fontFamily:'var(--font-primary)', fontWeight:700, fontSize:13, color:'#fff', letterSpacing:'-0.01em', marginTop:2}}>{event?.name || 'Eveniment'}</div>
+          </div>
+          <div style={{width:38}}/>
+        </div>
+        <div style={{position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', padding:'24px', zIndex:10}}>
+          <div style={{maxWidth:320, textAlign:'center'}}>
+            <div style={{width:96, height:96, borderRadius:24, background:'rgba(91,30,220,0.18)', border:'1px solid rgba(91,30,220,0.35)', display:'inline-flex', alignItems:'center', justifyContent:'center', marginBottom:24}}>
+              <Icon name="camera" size={40} color="#A77BFF"/>
+            </div>
+            <div style={{fontFamily:'var(--font-primary)', fontWeight:800, fontSize:22, color:'#fff', letterSpacing:'-0.02em', marginBottom:10}}>Permite acces la cameră</div>
+            <p style={{fontFamily:'var(--font-secondary)', fontSize:13, color:'#A1A1AA', lineHeight:1.5, marginBottom:24}}>
+              2nite Organizer are nevoie de cameră ca să poată scana biletele la intrarea în eveniment. Nu salvăm fotografii sau video.
+            </p>
+            <button className="btn primary" style={{width:'100%', padding:'15px 20px', fontSize:14}} onClick={grantCamera}>
+              <Icon name="camera" size={16}/> Permite acces la cameră
+            </button>
+            <button onClick={onClose} style={{marginTop:10, width:'100%', background:'transparent', border:'none', color:'#A1A1AA', fontFamily:'var(--font-primary)', fontWeight:600, fontSize:13, padding:'13px 0', cursor:'pointer'}}>Nu acum</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="screen fade-in" style={{background:'#000'}}>
