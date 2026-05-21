@@ -30,9 +30,19 @@ function StepLabel({ step, total, title, sub }) {
 function CreateEventScreen({ onBack, onCreated }) {
   const [step, setStep] = React.useState(0);
   const [form, setForm] = React.useState({ name:'', date:'', time:'', location:'' });
+  const [tickets, setTickets] = React.useState([
+    { name: 'Early-Bird', price: 180, qty: 40 },
+    { name: 'Standard', price: 240, qty: 100 },
+  ]);
+  const [artists, setArtists] = React.useState([
+    { name: 'Azteca', role: 'DJ', ig:'' },
+    { name: 'Antonio DJ', role: 'DJ', ig:'' },
+  ]);
   const total = 5;
+  const COLORS = ['#5B1EDC', '#A77BFF', '#22C55E', '#F59E0B', '#016FD0'];
   const create = () => {
     const id = 'event-' + Date.now();
+    const totalQty = tickets.reduce((a,t)=>a+(parseInt(t.qty,10)||0), 0);
     STORE.update(s => {
       s.events.unshift({
         id,
@@ -43,12 +53,15 @@ function CreateEventScreen({ onBack, onCreated }) {
         time: form.time || '20:00',
         location: form.location || 'TBD',
         status: 'draft',
-        totalTickets: 0,
+        totalTickets: totalQty,
         soldTickets: 0,
         scannedTickets: 0,
         revenue: '0',
         guestlist: 0,
-        ticketTypes: [],
+        ticketTypes: tickets.filter(t => t.name && t.name.trim()).map((t, i) => ({
+          name: t.name, price: parseInt(t.price,10) || 0, sold: 0, total: parseInt(t.qty,10) || 0, active: true, color: COLORS[i % COLORS.length],
+        })),
+        artists: artists.filter(a => a.name && a.name.trim()),
       });
     });
     onCreated && onCreated();
@@ -63,10 +76,10 @@ function CreateEventScreen({ onBack, onCreated }) {
         <StepBar steps={[0,1,2,3,4]} current={step}/>
 
         {step === 0 && <CEStepDetails form={form} setForm={setForm}/>}
-        {step === 1 && <CEStepTickets/>}
-        {step === 2 && <CEStepArtists/>}
+        {step === 1 && <CEStepTickets tickets={tickets} setTickets={setTickets}/>}
+        {step === 2 && <CEStepArtists artists={artists} setArtists={setArtists}/>}
         {step === 3 && <CEStepImage/>}
-        {step === 4 && <CEStepReview form={form}/>}
+        {step === 4 && <CEStepReview form={form} tickets={tickets} artists={artists}/>}
 
         <button className="btn primary" style={{marginTop:24}} onClick={next}>
           {step === total - 1 ? 'Publică eveniment' : 'Continuă'}
@@ -118,28 +131,25 @@ function CEStepDetails({ form, setForm }) {
   );
 }
 
-function CEStepTickets() {
-  const [types, setTypes] = React.useState([
-    { name: 'Early-Bird', price: 180, qty: 40 },
-    { name: 'Standard', price: 240, qty: 100 },
-  ]);
-  const remove = (i) => setTypes(types.filter((_, idx) => idx !== i));
-  const add = () => setTypes([...types, { name: '', price: 0, qty: 0 }]);
+function CEStepTickets({ tickets, setTickets }) {
+  const remove = (i) => setTickets(tickets.filter((_, idx) => idx !== i));
+  const add = () => setTickets([...tickets, { name: '', price: 0, qty: 0 }]);
+  const patch = (i, k, v) => setTickets(tickets.map((t, idx) => idx === i ? { ...t, [k]: v } : t));
 
   return (
     <>
       <StepLabel step={2} total={5} title="Tipuri de bilete" sub="Configurează cel puțin un tip de bilet pentru a-ți publica evenimentul."/>
       <div style={{display:'flex', flexDirection:'column', gap:10}}>
-        {types.map((t, i) => (
+        {tickets.map((t, i) => (
           <div key={i} className="card elevated" style={{padding:14}}>
             <div style={{display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:12}}>
               <div style={{fontFamily:'var(--font-primary)', fontWeight:700, fontSize:13, color:'#fff'}}>Tip de bilet #{i+1}</div>
               <button onClick={()=>remove(i)} style={{background:'transparent', border:'none', color:'#71717A', cursor:'pointer'}}><Icon name="trash" size={14}/></button>
             </div>
             <div style={{display:'grid', gridTemplateColumns:'1fr 1fr', gap:10}}>
-              <div style={{gridColumn:'1 / -1'}}><label className="label">Nume</label><input className="input" defaultValue={t.name} placeholder="VIP"/></div>
-              <div><label className="label">Preț (RON)</label><input className="input" defaultValue={t.price} placeholder="0 = gratuit"/></div>
-              <div><label className="label">Cantitate</label><input className="input" defaultValue={t.qty} placeholder="0"/></div>
+              <div style={{gridColumn:'1 / -1'}}><label className="label">Nume</label><input className="input" value={t.name} onChange={e=>patch(i,'name',e.target.value)} placeholder="VIP"/></div>
+              <div><label className="label">Preț (RON)</label><input className="input" type="number" value={t.price} onChange={e=>patch(i,'price',e.target.value)} placeholder="0 = gratuit"/></div>
+              <div><label className="label">Cantitate</label><input className="input" type="number" value={t.qty} onChange={e=>patch(i,'qty',e.target.value)} placeholder="0"/></div>
             </div>
           </div>
         ))}
@@ -151,13 +161,10 @@ function CEStepTickets() {
   );
 }
 
-function CEStepArtists() {
-  const [artists, setArtists] = React.useState([
-    { name: 'Azteca', role: 'DJ' },
-    { name: 'Antonio DJ', role: 'DJ' },
-  ]);
+function CEStepArtists({ artists, setArtists }) {
   const remove = (i) => setArtists(artists.filter((_, idx) => idx !== i));
-  const add = () => setArtists([...artists, { name: '', role: '' }]);
+  const add = () => setArtists([...artists, { name: '', role: 'DJ', ig: '' }]);
+  const patch = (i, k, v) => setArtists(artists.map((a, idx) => idx === i ? { ...a, [k]: v } : a));
 
   return (
     <>
@@ -170,10 +177,10 @@ function CEStepArtists() {
               <button onClick={()=>remove(i)} style={{background:'transparent', border:'none', color:'#71717A', cursor:'pointer'}}><Icon name="trash" size={14}/></button>
             </div>
             <div style={{display:'grid', gridTemplateColumns:'1fr 1fr', gap:10}}>
-              <div><label className="label">Nume *</label><input className="input" defaultValue={a.name} placeholder="Azteca"/></div>
+              <div><label className="label">Nume *</label><input className="input" value={a.name} onChange={e=>patch(i,'name',e.target.value)} placeholder="Azteca"/></div>
               <div>
                 <label className="label">Rol</label>
-                <select className="input" style={{appearance:'none'}} defaultValue={a.role}>
+                <select className="input" style={{appearance:'none'}} value={a.role} onChange={e=>patch(i,'role',e.target.value)}>
                   <option>DJ</option>
                   <option>Headliner</option>
                   <option>Support act</option>
@@ -184,7 +191,7 @@ function CEStepArtists() {
               </div>
               <div style={{gridColumn:'1 / -1'}}>
                 <label className="label">Instagram (opțional)</label>
-                <input className="input" placeholder="@azteca"/>
+                <input className="input" value={a.ig || ''} onChange={e=>patch(i,'ig',e.target.value)} placeholder="@azteca"/>
               </div>
             </div>
           </div>
@@ -212,7 +219,10 @@ function CEStepImage() {
   );
 }
 
-function CEStepReview({ form }) {
+function CEStepReview({ form, tickets = [], artists = [] }) {
+  const totalQty = tickets.reduce((a,t)=>a+(parseInt(t.qty,10)||0), 0);
+  const artistList = artists.filter(a => a.name && a.name.trim()).map(a=>a.name).join(', ') || '—';
+  const ticketTypesCount = tickets.filter(t => t.name && t.name.trim()).length;
   return (
     <>
       <StepLabel step={5} total={5} title="Verifică și publică" sub="Asigură-te că totul este în regulă. Poți edita oricând."/>
@@ -220,9 +230,8 @@ function CEStepReview({ form }) {
         <KV k="Nume" v={form?.name || '—'}/>
         <KV k="Dată" v={`${form?.date || '—'}${form?.time ? ', ' + form.time : ''}`}/>
         <KV k="Locație" v={form?.location || '—'}/>
-        <KV k="Categorie" v="Festival"/>
-        <KV k="Bilete" v="Setate la pasul 2"/>
-        <KV k="Artiști" v="Setați la pasul 3"/>
+        <KV k="Bilete" v={ticketTypesCount ? `${ticketTypesCount} tipuri (${totalQty} buc.)` : '—'}/>
+        <KV k="Artiști" v={artistList}/>
       </div>
       <div className="card" style={{padding:14, background:'rgba(34,197,94,0.06)', border:'1px solid rgba(34,197,94,0.25)'}}>
         <div style={{display:'flex', gap:10}}>

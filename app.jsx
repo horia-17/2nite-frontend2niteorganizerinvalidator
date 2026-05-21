@@ -129,6 +129,17 @@ function NotificationsList() {
 
 // ============== PROFILE SUB-SCREENS ==============
 function EditProfileScreen({ user, onBack, onSave }) {
+  const [form, setForm] = React.useState({ name: user.name, email: user.email, phone: user.phone });
+  React.useEffect(() => { setForm({ name: user.name, email: user.email, phone: user.phone }); }, [user.name, user.email, user.phone]);
+  const save = () => {
+    STORE.update(s => {
+      s.user.name = form.name;
+      s.user.email = form.email;
+      s.user.phone = form.phone;
+      s.user.initials = form.name.split(' ').filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase() || s.user.initials;
+    });
+    onSave && onSave();
+  };
   return (
     <div className="screen fade-in">
       <TopBar title="Editare profil" onBack={onBack}/>
@@ -139,12 +150,12 @@ function EditProfileScreen({ user, onBack, onSave }) {
         </div>
         <div className="card elevated">
           <div style={{display:'flex', flexDirection:'column', gap:14}}>
-            <div><label className="label">Nume complet</label><input className="input" defaultValue={user.name}/></div>
-            <div><label className="label">Email</label><input className="input" defaultValue={user.email}/></div>
-            <div><label className="label">Telefon</label><input className="input" defaultValue={user.phone}/></div>
+            <div><label className="label">Nume complet</label><input className="input" value={form.name} onChange={e=>setForm({...form, name:e.target.value})}/></div>
+            <div><label className="label">Email</label><input className="input" type="email" value={form.email} onChange={e=>setForm({...form, email:e.target.value})}/></div>
+            <div><label className="label">Telefon</label><input className="input" value={form.phone} onChange={e=>setForm({...form, phone:e.target.value})}/></div>
           </div>
         </div>
-        <button className="btn primary" style={{marginTop:18}} onClick={onSave}>Salvează</button>
+        <button className="btn primary" style={{marginTop:18}} onClick={save}>Salvează</button>
       </div>
     </div>
   );
@@ -233,7 +244,13 @@ function SupportScreen({ onBack }) {
           <div className="list-row"><div style={{width:32, height:32, borderRadius:8, background:'#1f1f23', display:'flex', alignItems:'center', justifyContent:'center'}}><Icon name="user" size={14} color="#A1A1AA"/></div><div className="grow"><div className="title">+40 213 884 421</div><div className="sub">L-V, 9:00–18:00</div></div></div>
           <div className="list-row" style={{borderColor:'transparent'}}><div style={{width:32, height:32, borderRadius:8, background:'#1f1f23', display:'flex', alignItems:'center', justifyContent:'center'}}><Icon name="alert" size={14} color="#A1A1AA"/></div><div className="grow"><div className="title">Centru de ajutor</div><div className="sub">help.2nite.ro</div></div></div>
         </div>
-        <button onClick={()=>{ if (confirm('Resetezi datele demo? Vei pierde tot ce ai adăugat/șters local.')) { window.resetDB && window.resetDB(); window.__toast && window.__toast('Date demo restaurate','success'); } }} className="btn secondary" style={{marginBottom:18}}>
+        <button onClick={()=>{
+          if (!confirm('Resetezi datele demo? Vei pierde tot ce ai adăugat/șters local.')) return;
+          try { localStorage.removeItem('2nite-camera-allowed'); } catch (_) {}
+          window.resetDB && window.resetDB();
+          window.__toast && window.__toast('Date demo restaurate','success');
+          window.__goto && window.__goto('login');
+        }} className="btn secondary" style={{marginBottom:18}}>
           <Icon name="trash" size={14}/> Resetează datele demo
         </button>
 

@@ -244,10 +244,10 @@ function ClientsPanel() {
           <input className="input" placeholder="Caută client..." value={q} onChange={e=>setQ(e.target.value)} style={{paddingLeft:38, fontSize:13}}/>
           <div style={{position:'absolute', left:14, top:'50%', transform:'translateY(-50%)', color:'#71717A', pointerEvents:'none'}}><Icon name="search" size={16}/></div>
         </div>
-        <button className="btn small" style={{padding:'12px 14px'}}><Icon name="download" size={14}/></button>
+        <button className="btn small" style={{padding:'12px 14px'}} onClick={()=>downloadCsv('clienti.csv', list)}><Icon name="download" size={14}/></button>
       </div>
 
-      <button className="btn primary" style={{padding:'14px 16px', fontSize:13, marginBottom:14}}>
+      <button className="btn primary" style={{padding:'14px 16px', fontSize:13, marginBottom:14}} onClick={()=>downloadCsv('clienti.csv', list)}>
         <Icon name="download" size={14}/> Export CSV ({list.length} clienți)
       </button>
 
@@ -389,7 +389,7 @@ function FinanceScreen({ onBack }) {
   const db = useDB();
   return (
     <div className="screen fade-in">
-      <TopBar title="Finanțe" sub="2NITE Media S.R.L." onBack={onBack} right={<button className="icon-btn"><Icon name="download" size={16}/></button>}/>
+      <TopBar title="Finanțe" sub="2NITE Media S.R.L." onBack={onBack} right={<button className="icon-btn" onClick={()=>downloadCsv('finante.csv', db.payouts)}><Icon name="download" size={16}/></button>}/>
 
       <div className="screen-scroll" style={{padding:'4px 20px 24px'}}>
         {/* Balance card */}
@@ -407,7 +407,10 @@ function FinanceScreen({ onBack }) {
               <div style={{fontFamily:'var(--font-primary)', fontWeight:700, fontSize:15, color:'#fff', marginTop:3}}>3.184 <span style={{fontSize:10, opacity:0.7}}>RON</span></div>
             </div>
           </div>
-          <button className="btn" style={{background:'#fff', color:'#000', borderRadius:12, padding:'12px 16px', marginTop:18, fontSize:13, width:'100%'}}>
+          <button className="btn" style={{background:'#fff', color:'#000', borderRadius:12, padding:'12px 16px', marginTop:18, fontSize:13, width:'100%'}} onClick={()=>{
+            STORE.update(s => { s.payouts.unshift({ date: new Date().toLocaleDateString('ro-RO', {weekday:'short', day:'numeric', month:'short'}), sum: 87241, status:'pending' }); });
+            window.__toast && window.__toast('Cerere payout trimisă','success');
+          }}>
             Solicită payout
           </button>
         </div>
@@ -419,7 +422,7 @@ function FinanceScreen({ onBack }) {
 
         <div style={{display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:10}}>
           <div className="h-section">Istoric payout-uri</div>
-          <button style={{background:'transparent', border:'none', color:'#A77BFF', fontFamily:'var(--font-primary)', fontWeight:700, fontSize:12, cursor:'pointer'}}>Export CSV</button>
+          <button onClick={()=>downloadCsv('payouts.csv', db.payouts)} style={{background:'transparent', border:'none', color:'#A77BFF', fontFamily:'var(--font-primary)', fontWeight:700, fontSize:12, cursor:'pointer'}}>Export CSV</button>
         </div>
 
         <div className="card elevated" style={{padding:'4px 16px', marginBottom:14}}>
@@ -487,11 +490,11 @@ function OrgSettingsScreen({ onBack }) {
               <div style={{fontFamily:'var(--font-secondary)', fontWeight:600, fontSize:12, color:'#fff'}}>BANCA TRANSILVANIA</div>
               <div className="t-muted" style={{fontSize:11, fontFamily:'var(--font-mono)'}}>RO45 BTRL 0042 ···· 3210</div>
             </div>
-            <button style={{background:'transparent', border:'none', color:'#A77BFF', fontFamily:'var(--font-primary)', fontWeight:700, fontSize:11, cursor:'pointer'}}>Editează</button>
+            <button onClick={()=>window.__toast && window.__toast('IBAN-ul se editează din Stripe Connect','info')} style={{background:'transparent', border:'none', color:'#A77BFF', fontFamily:'var(--font-primary)', fontWeight:700, fontSize:11, cursor:'pointer'}}>Editează</button>
           </div>
         </div>
 
-        <button className="btn secondary" style={{marginBottom:10}}>
+        <button className="btn secondary" style={{marginBottom:10}} onClick={()=>window.__toast && window.__toast('Documente generate — verifică emailul','success')}>
           <Icon name="download" size={14}/> Descarcă documente fiscale
         </button>
       </div>
@@ -545,4 +548,21 @@ function CustomRangeSheet({ open, onClose, initial, onApply }) {
   );
 }
 
-Object.assign(window, { OrgDashboard, EventsListScreen, MarketingScreen, ProfileScreen, TeamScreen, FinanceScreen, OrgSettingsScreen, InvitesPanel, NotifsPanel, ClientsPanel, KV, Row, CustomRangeSheet });
+function downloadCsv(filename, rows) {
+  if (!rows || rows.length === 0) {
+    window.__toast && window.__toast('Nimic de exportat','info');
+    return;
+  }
+  const keys = Object.keys(rows[0]);
+  const escape = (v) => `"${String(v ?? '').replace(/"/g,'""')}"`;
+  const csv = [keys.join(','), ...rows.map(r => keys.map(k => escape(r[k])).join(','))].join('\n');
+  const blob = new Blob([csv], { type:'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a); URL.revokeObjectURL(url);
+  window.__toast && window.__toast(`Exportat ${rows.length} rânduri`,'success');
+}
+
+Object.assign(window, { OrgDashboard, EventsListScreen, MarketingScreen, ProfileScreen, TeamScreen, FinanceScreen, OrgSettingsScreen, InvitesPanel, NotifsPanel, ClientsPanel, KV, Row, CustomRangeSheet, downloadCsv });

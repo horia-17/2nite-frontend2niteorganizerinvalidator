@@ -4,6 +4,19 @@ function EventDetailScreen({ event, onBack, onScan, initialTab = 'overview' }) {
   const [tab, setTab] = React.useState(initialTab);
   React.useEffect(() => { setTab(initialTab); }, [initialTab, event?.id]);
 
+  if (!event) {
+    return (
+      <div className="screen fade-in">
+        <TopBar onBack={onBack} title=""/>
+        <div style={{padding:'60px 24px', textAlign:'center'}}>
+          <Icon name="calendar" size={36} color="#3F3F46"/>
+          <div className="h-section" style={{marginTop:14}}>Eveniment indisponibil</div>
+          <div className="t-muted" style={{fontSize:12, marginTop:4}}>Întoarce-te la listă și alege alt eveniment.</div>
+        </div>
+      </div>
+    );
+  }
+
   const tabs = [
     { id: 'overview', lbl: 'Overview' },
     { id: 'tickets', lbl: 'Bilete' },
@@ -17,7 +30,13 @@ function EventDetailScreen({ event, onBack, onScan, initialTab = 'overview' }) {
 
   return (
     <div className="screen fade-in">
-      <TopBar onBack={onBack} title="" right={<button className="icon-btn"><Icon name="share" size={16}/></button>}/>
+      <TopBar onBack={onBack} title="" right={<button className="icon-btn" onClick={async ()=>{
+        const url = `https://2nite.ro/event/${event.id}`;
+        try {
+          if (navigator.share) await navigator.share({ title: event.name, url });
+          else { await navigator.clipboard.writeText(url); window.__toast && window.__toast('Link copiat','success'); }
+        } catch (_) {}
+      }}><Icon name="share" size={16}/></button>}/>
 
       {/* Event hero header */}
       <div style={{padding:'0 20px 10px'}}>
@@ -386,8 +405,13 @@ function EventGuests() {
 
       <div style={{display:'flex', gap:8, marginBottom:14}}>
         <button className="btn pill" style={{flex:1, padding:'12px 16px', fontSize:12, borderRadius:12}} onClick={()=>setOpen(true)}><Icon name="plus" size={14}/> Invitație nouă</button>
-        <button className="btn small" style={{padding:'12px 14px', fontSize:12, borderRadius:12}}><Icon name="download" size={14}/></button>
-        <button className="btn small" style={{padding:'12px 14px', fontSize:12, borderRadius:12}}><Icon name="share" size={14}/></button>
+        <button className="btn small" style={{padding:'12px 14px', fontSize:12, borderRadius:12}} onClick={()=>downloadCsv('invitati.csv', db.guests)}><Icon name="download" size={14}/></button>
+        <button className="btn small" style={{padding:'12px 14px', fontSize:12, borderRadius:12}} onClick={async ()=>{
+          try {
+            if (navigator.share) await navigator.share({ title:'Guestlist 2nite', text:`Invitați: ${db.guests.length}` });
+            else { await navigator.clipboard.writeText(`Guestlist 2nite — ${db.guests.length} invitați`); window.__toast && window.__toast('Copiat în clipboard','success'); }
+          } catch (_) {}
+        }}><Icon name="share" size={14}/></button>
       </div>
 
       {/* Segmented filter for the 3 types */}
@@ -502,7 +526,7 @@ function EventFinance({ event }) {
         ))}
       </div>
 
-      <button className="btn secondary"><Icon name="download" size={14}/> Export raport financiar</button>
+      <button className="btn secondary" onClick={()=>downloadCsv(`finante-${event.id}.csv`, event.ticketTypes.filter(t=>t.price>0).map(t=>({ tip:t.name, pret:t.price, vandute:t.sold, total:t.sold*t.price })))}><Icon name="download" size={14}/> Export raport financiar</button>
     </>
   );
 }
@@ -557,6 +581,43 @@ function EventStaff() {
 
 // =============== SETTINGS (per event) ===============
 function EventSettings({ event }) {
+  const [form, setForm] = React.useState({ name: event.name, date: event.date, time: event.time, location: event.location });
+  const [flags, setFlags] = React.useState({ published: event.status !== 'draft', sales: event.status === 'active', lateScan: !!event.lateScan });
+  React.useEffect(() => {
+    setForm({ name: event.name, date: event.date, time: event.time, location: event.location });
+    setFlags({ published: event.status !== 'draft', sales: event.status === 'active', lateScan: !!event.lateScan });
+  }, [event.id]);
+
+  const save = (patch) => {
+    STORE.update(s => {
+      const e = s.events.find(x => x.id === event.id);
+      if (!e) return;
+      Object.assign(e, patch);
+    });
+  };
+  const onFieldBlur = () => save({ name: form.name, date: form.date, time: form.time, location: form.location });
+  const toggle = (k, v) => {
+    const nextFlags = { ...flags, [k]: v };
+    setFlags(nextFlags);
+    save({
+      lateScan: nextFlags.lateScan,
+      status: nextFlags.published ? (nextFlags.sales ? 'active' : 'active') : 'draft',
+    });
+  };
+  const duplicate = () => {
+    STORE.update(s => {
+      const src = s.events.find(x => x.id === event.id);
+      if (!src) return;
+      s.events.unshift({ ...JSON.parse(JSON.stringify(src)), id: 'event-' + Date.now(), name: src.name + ' (copie)', status: 'draft', soldTickets: 0, scannedTickets: 0, revenue: '0', guestlist: 0 });
+    });
+    window.__toast && window.__toast('Eveniment duplicat','success');
+  };
+  const cancelEvent = () => {
+    if (!confirm(`Anulezi „${event.name}"? Această acțiune îl mută în starea „past".`)) return;
+    save({ status: 'past' });
+    window.__toast && window.__toast('Eveniment anulat','info');
+  };
+
   return (
     <>
       <div className="card elevated" style={{marginBottom:14}}>
@@ -564,18 +625,18 @@ function EventSettings({ event }) {
         <div style={{display:'flex', flexDirection:'column', gap:14}}>
           <div>
             <label className="label">Numele evenimentului</label>
-            <input className="input" defaultValue={event.name}/>
+            <input className="input" value={form.name} onChange={e=>setForm({...form, name:e.target.value})} onBlur={onFieldBlur}/>
           </div>
           <div>
             <label className="label">Dată și oră</label>
             <div style={{display:'flex', gap:8}}>
-              <input className="input" defaultValue={event.dateShort}/>
-              <input className="input" defaultValue={event.time} style={{maxWidth:100}}/>
+              <input className="input" value={form.date} onChange={e=>setForm({...form, date:e.target.value})} onBlur={onFieldBlur}/>
+              <input className="input" value={form.time} onChange={e=>setForm({...form, time:e.target.value})} onBlur={onFieldBlur} style={{maxWidth:100}}/>
             </div>
           </div>
           <div>
             <label className="label">Locație</label>
-            <input className="input" defaultValue={event.location}/>
+            <input className="input" value={form.location} onChange={e=>setForm({...form, location:e.target.value})} onBlur={onFieldBlur}/>
           </div>
         </div>
       </div>
@@ -585,22 +646,22 @@ function EventSettings({ event }) {
         <div style={{display:'flex', gap:14, alignItems:'center'}}>
           <div className="event-poster" style={{backgroundImage:`url(${event.poster})`, width:80, height:'auto', aspectRatio:'4/5', flexShrink:0}}/>
           <div style={{flex:1}}>
-            <button className="btn secondary" style={{padding:'10px 16px', fontSize:12, marginBottom:8}}><Icon name="edit" size={12}/> Schimbă poster</button>
+            <button className="btn secondary" style={{padding:'10px 16px', fontSize:12, marginBottom:8}} onClick={()=>window.__toast && window.__toast('Upload poster — în lucru','info')}><Icon name="edit" size={12}/> Schimbă poster</button>
             <div className="t-muted" style={{fontSize:11}}>JPG sau PNG, min. 800×1000 px.</div>
           </div>
         </div>
       </div>
 
       <div className="card elevated" style={{marginBottom:14, padding:'4px 16px'}}>
-        <Toggle lbl="Publicat" sub="Vizibil pe 2nite.ro și în aplicație" on={true}/>
-        <Toggle lbl="Vânzări active" sub="Permite cumpărarea de bilete" on={true}/>
-        <Toggle lbl="Scanare după ora startului" sub="Permite check-in cu întârziere" on={false}/>
+        <Toggle lbl="Publicat" sub="Vizibil pe 2nite.ro și în aplicație" on={flags.published} onChange={(v)=>toggle('published', v)}/>
+        <Toggle lbl="Vânzări active" sub="Permite cumpărarea de bilete" on={flags.sales} onChange={(v)=>toggle('sales', v)}/>
+        <Toggle lbl="Scanare după ora startului" sub="Permite check-in cu întârziere" on={flags.lateScan} onChange={(v)=>toggle('lateScan', v)}/>
       </div>
 
       <div className="card" style={{marginBottom:14, padding:14, background:'rgba(239,68,68,0.06)', border:'1px solid rgba(239,68,68,0.2)'}}>
         <div style={{fontFamily:'var(--font-primary)', fontWeight:700, fontSize:13, color:'#F87171', marginBottom:10}}>Zonă periculoasă</div>
-        <button className="btn secondary" style={{borderColor:'rgba(239,68,68,0.4)', color:'#F87171', padding:'10px 14px', fontSize:12, marginBottom:8}}>Duplică evenimentul</button>
-        <button className="btn secondary" style={{borderColor:'rgba(239,68,68,0.4)', color:'#F87171', padding:'10px 14px', fontSize:12}}>Anulează eveniment</button>
+        <button onClick={duplicate} className="btn secondary" style={{borderColor:'rgba(239,68,68,0.4)', color:'#F87171', padding:'10px 14px', fontSize:12, marginBottom:8}}>Duplică evenimentul</button>
+        <button onClick={cancelEvent} className="btn secondary" style={{borderColor:'rgba(239,68,68,0.4)', color:'#F87171', padding:'10px 14px', fontSize:12}}>Anulează eveniment</button>
       </div>
     </>
   );

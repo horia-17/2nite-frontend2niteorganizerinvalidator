@@ -10,8 +10,10 @@ function ScannerScreen({ event, onClose, onManual }) {
   const [count, setCount] = React.useState({ scanned: 0, total: event?.totalTickets || 198 });
   const [flash, setFlash] = React.useState(false);
   const [showRecent, setShowRecent] = React.useState(false);
+  const [showBreakdown, setShowBreakdown] = React.useState(false);
   const db = useDB();
   const [recent, setRecent] = React.useState(db.recentScans);
+  const [byType, setByType] = React.useState({});
   const [manualOpen, setManualOpen] = React.useState(false);
 
   const grantCamera = () => {
@@ -28,6 +30,7 @@ function ScannerScreen({ event, onClose, onManual }) {
       setPhase('result');
       if (s.result === 'valid') {
         setCount(c => ({ ...c, scanned: c.scanned + 1 }));
+        setByType(b => ({ ...b, [s.type]: (b[s.type] || 0) + 1 }));
         setRecent(r => [{ name: s.name, type: s.type, time: 'acum', result: 'valid' }, ...r].slice(0, 6));
       }
     }, 2400);
@@ -39,7 +42,33 @@ function ScannerScreen({ event, onClose, onManual }) {
     setPhase('scanning');
   };
 
+  const override = () => {
+    const s = db.scans[scanIdx % db.scans.length];
+    setCount(c => ({ ...c, scanned: c.scanned + 1 }));
+    setByType(b => ({ ...b, [s.type]: (b[s.type] || 0) + 1 }));
+    setRecent(r => [{ name: s.name, type: s.type, time: 'acum (override)', result: 'valid' }, ...r].slice(0, 6));
+    window.__toast && window.__toast('Acces permis manual','info');
+    next();
+  };
+
   const result = db.scans[scanIdx % db.scans.length];
+
+  if (!event) {
+    return (
+      <div className="screen fade-in" style={{background:'#000'}}>
+        <div className="top-bar" style={{position:'relative', zIndex:5}}>
+          <button className="icon-btn" onClick={onClose} style={{background:'rgba(255,255,255,0.08)', borderColor:'rgba(255,255,255,0.12)'}}><Icon name="x" size={18}/></button>
+          <div style={{flex:1}}/>
+          <div style={{width:38}}/>
+        </div>
+        <div style={{padding:'80px 24px', textAlign:'center', color:'#A1A1AA'}}>
+          <Icon name="qrcode" size={48} color="#3F3F46"/>
+          <div className="h-section" style={{marginTop:14}}>Niciun eveniment selectat</div>
+          <div className="t-muted" style={{fontSize:12, marginTop:4}}>Alege un eveniment pentru a porni scanner-ul.</div>
+        </div>
+      </div>
+    );
+  }
 
   if (permission === 'asking') {
     return (
@@ -93,12 +122,29 @@ function ScannerScreen({ event, onClose, onManual }) {
       </div>
 
       {/* Live counter pill */}
-      <div style={{position:'relative', zIndex:5, display:'flex', justifyContent:'center', marginTop:4}}>
-        <div style={{display:'inline-flex', alignItems:'center', gap:8, padding:'7px 14px', background:'rgba(0,0,0,0.6)', backdropFilter:'blur(20px)', borderRadius:999, border:'1px solid rgba(255,255,255,0.12)'}}>
+      <div style={{position:'relative', zIndex:5, display:'flex', justifyContent:'center', marginTop:4, gap:8, padding:'0 20px', flexWrap:'wrap'}}>
+        <button onClick={()=>setShowBreakdown(true)} style={{display:'inline-flex', alignItems:'center', gap:8, padding:'7px 14px', background:'rgba(0,0,0,0.6)', backdropFilter:'blur(20px)', borderRadius:999, border:'1px solid rgba(255,255,255,0.12)', cursor:'pointer'}}>
           <div className="live-dot"/>
           <span style={{fontFamily:'var(--font-primary)', fontWeight:700, fontSize:11, color:'#fff', letterSpacing:'-0.01em'}}>SCANATE {count.scanned}/{count.total}</span>
-        </div>
+          <Icon name="chevron" size={11} color="#fff"/>
+        </button>
       </div>
+
+      {/* Per-ticket-type chips */}
+      {event?.ticketTypes && event.ticketTypes.length > 0 && (
+        <div style={{position:'relative', zIndex:5, display:'flex', gap:6, padding:'10px 16px 0', overflowX:'auto', scrollbarWidth:'none', WebkitOverflowScrolling:'touch'}}>
+          {event.ticketTypes.map(t => {
+            const scanned = byType[t.name] || 0;
+            return (
+              <button key={t.name} onClick={()=>setShowBreakdown(true)} style={{flexShrink:0, display:'inline-flex', alignItems:'center', gap:6, padding:'5px 10px', background:'rgba(0,0,0,0.6)', backdropFilter:'blur(20px)', borderRadius:999, border:'1px solid rgba(255,255,255,0.12)', cursor:'pointer'}}>
+                <span style={{width:6, height:6, borderRadius:'50%', background:t.color}}/>
+                <span style={{fontFamily:'var(--font-secondary)', fontSize:10, color:'rgba(255,255,255,0.85)', fontWeight:600, letterSpacing:'-0.01em'}}>{t.name}</span>
+                <span style={{fontFamily:'var(--font-primary)', fontSize:10, color:'#fff', fontWeight:800, letterSpacing:'-0.01em'}}>{scanned}/{t.sold || t.total}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Scanner frame */}
       <div className="scanner-frame">
@@ -121,7 +167,7 @@ function ScannerScreen({ event, onClose, onManual }) {
         </div>
       )}
 
-      {phase === 'result' && <ResultCard result={result} onNext={next} count={count}/>}
+      {phase === 'result' && <ResultCard result={result} onNext={next} onOverride={override} count={count}/>}
 
       {/* Quick actions row */}
       <div style={{position:'absolute', bottom: phase === 'result' ? -200 : 28, left:0, right:0, padding:'0 20px', zIndex:7, display: phase === 'result' ? 'none' : 'flex', gap:10, justifyContent:'center'}}>
@@ -165,11 +211,72 @@ function ScannerScreen({ event, onClose, onManual }) {
       )}
 
       {manualOpen && <ManualSearchSheet onClose={()=>setManualOpen(false)} onResult={(r) => { setManualOpen(false); }}/>}
+
+      {showBreakdown && (
+        <>
+          <div className="scrim" onClick={()=>setShowBreakdown(false)} style={{zIndex:80}}/>
+          <div className="sheet" style={{zIndex:81}}>
+            <div className="grabber"/>
+            <div style={{padding:'4px 20px 14px', display:'flex', alignItems:'center', justifyContent:'space-between'}}>
+              <div>
+                <div className="t-meta">Live · {event?.name || 'Eveniment'}</div>
+                <div className="h-section" style={{marginTop:2}}>Defalcare pe tip bilet</div>
+              </div>
+              <button className="icon-btn" onClick={()=>setShowBreakdown(false)}><Icon name="x" size={16}/></button>
+            </div>
+            <div style={{padding:'0 20px 20px'}}>
+              <div style={{padding:'14px 16px', background:'#131316', border:'1px solid #1f1f23', borderRadius:14, marginBottom:14}}>
+                <div style={{display:'flex', alignItems:'center', gap:10}}>
+                  <div className="live-dot"/>
+                  <div style={{flex:1}}>
+                    <div style={{fontFamily:'var(--font-secondary)', fontSize:10, color:'#71717A', textTransform:'uppercase', letterSpacing:'0.08em', fontWeight:700}}>Total scanate</div>
+                    <div style={{fontFamily:'var(--font-primary)', fontWeight:800, fontSize:22, color:'#fff', letterSpacing:'-0.02em', lineHeight:1, marginTop:3}}>{count.scanned} <span style={{fontSize:13, color:'#71717A', fontWeight:600}}>/ {count.total}</span></div>
+                  </div>
+                  <div style={{fontFamily:'var(--font-primary)', fontWeight:800, fontSize:22, color:'#A77BFF'}}>{count.total ? Math.round(count.scanned/count.total*100) : 0}%</div>
+                </div>
+                <div className="progress" style={{marginTop:10, height:6}}>
+                  <div className="fill" style={{width: (count.total ? count.scanned/count.total*100 : 0) + '%', background:'linear-gradient(90deg,#5B1EDC,#A77BFF)'}}/>
+                </div>
+              </div>
+
+              {(!event?.ticketTypes || event.ticketTypes.length === 0) ? (
+                <div style={{padding:'40px 20px', textAlign:'center', color:'#71717A', fontFamily:'var(--font-secondary)', fontSize:13}}>Niciun tip de bilet configurat pentru acest eveniment.</div>
+              ) : (
+                <div style={{display:'flex', flexDirection:'column', gap:14}}>
+                  {event.ticketTypes.map(t => {
+                    const scanned = byType[t.name] || 0;
+                    const sold = t.sold || 0;
+                    const pct = sold ? Math.min(100, Math.round(scanned/sold*100)) : 0;
+                    return (
+                      <div key={t.name}>
+                        <div style={{display:'flex', alignItems:'center', justifyContent:'space-between', gap:10, marginBottom:6}}>
+                          <div style={{display:'flex', alignItems:'center', gap:10, minWidth:0}}>
+                            <span style={{width:10, height:10, borderRadius:3, background:t.color, flexShrink:0}}/>
+                            <span style={{fontFamily:'var(--font-primary)', fontWeight:700, fontSize:13, color:'#fff', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis'}}>{t.name}</span>
+                            <span style={{fontFamily:'var(--font-secondary)', fontSize:11, color:'#71717A', whiteSpace:'nowrap'}}>· {t.price === 0 ? 'gratuit' : `${t.price} RON`}</span>
+                          </div>
+                          <div style={{display:'flex', alignItems:'baseline', gap:6, flexShrink:0}}>
+                            <span style={{fontFamily:'var(--font-primary)', fontWeight:800, fontSize:14, color:'#fff', letterSpacing:'-0.01em'}}>{scanned}</span>
+                            <span style={{fontFamily:'var(--font-secondary)', fontSize:11, color:'#71717A'}}>/ {sold} ({pct}%)</span>
+                          </div>
+                        </div>
+                        <div className="progress" style={{height:5}}>
+                          <div className="fill" style={{width: pct + '%', background: t.color}}/>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
-function ResultCard({ result, onNext, count }) {
+function ResultCard({ result, onNext, onOverride, count }) {
   const map = {
     valid: { bg: 'linear-gradient(180deg, rgba(34,197,94,0.95) 0%, rgba(22,128,61,0.95) 100%)', ring: '#22C55E', icon: 'check', title: 'Bilet valid', sub: 'Acces permis' },
     scanned: { bg: 'linear-gradient(180deg, rgba(245,158,11,0.95) 0%, rgba(180,83,9,0.95) 100%)', ring: '#F59E0B', icon: 'warning', title: 'Bilet deja scanat', sub: 'Verifică ora primei scanări' },
@@ -229,7 +336,7 @@ function ResultCard({ result, onNext, count }) {
             <Icon name="qrcode" size={16}/> Scanează următorul
           </button>
           {result.result === 'scanned' && (
-            <button style={{background:'rgba(0,0,0,0.3)', backdropFilter:'blur(14px)', color:'#fff', borderRadius:14, padding:'13px 20px', fontFamily:'var(--font-primary)', fontWeight:600, fontSize:13, border:'1px solid rgba(255,255,255,0.25)', cursor:'pointer'}}>
+            <button onClick={onOverride} style={{background:'rgba(0,0,0,0.3)', backdropFilter:'blur(14px)', color:'#fff', borderRadius:14, padding:'13px 20px', fontFamily:'var(--font-primary)', fontWeight:600, fontSize:13, border:'1px solid rgba(255,255,255,0.25)', cursor:'pointer'}}>
               Permite acces oricum
             </button>
           )}
