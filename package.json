@@ -1,0 +1,10 @@
+{
+  "name": "2nite-organizer-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "2nite Organizer — mobile prototype (iOS frame). Self-contained React app served as static files; uses Babel standalone in the browser so no build step is required.",
+  "scripts": {
+    "dev": "npx --yes serve@latest . -l 5174 --no-clipboard",
+    "start": "npx --yes serve@latest . -l 5174 --no-clipboard"
+  }
+}
